@@ -1,0 +1,12 @@
+config.json
+kick_oauth_tokens.json
+.kick_oauth_pending/
+.env
+.env.*
+.deps_installed
+__pycache__/
+*.py[cod]
+build/
+dist/
+release/
+*.spec.bak

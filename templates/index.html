@@ -1,0 +1,1515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StreamTranslate — Live Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <style>
+    /* ─── DESIGN TOKENS ─── */
+    :root {
+      --bg:          #080c14;
+      --surface:     #0d1422;
+      --surface2:    #111827;
+      --border:      rgba(99,179,237,.12);
+      --accent:      #3b82f6;
+      --accent2:     #06b6d4;
+      --success:     #10b981;
+      --danger:      #ef4444;
+      --warn:        #f59e0b;
+      --text:        #e2e8f0;
+      --muted:       #64748b;
+      --glow:        rgba(59,130,246,.35);
+      --font-head:   'Syne', sans-serif;
+      --font-mono:   'JetBrains Mono', monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-head);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* animated grid background */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(59,130,246,.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(59,130,246,.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ─── LAYOUT ─── */
+    .app { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
+
+    /* HEADER */
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 1.25rem 2rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(8,12,20,.8);
+      backdrop-filter: blur(12px);
+      position: sticky; top: 0; z-index: 100;
+    }
+    .logo {
+      display: flex; align-items: center; gap: .75rem;
+      font-size: 1.3rem; font-weight: 800; letter-spacing: -.02em;
+    }
+    .logo-icon {
+      width: 32px; height: 32px; border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      display: flex; align-items: center; justify-content: center;
+      font-size: .9rem; box-shadow: 0 0 16px var(--glow);
+    }
+    .logo span { color: var(--accent); }
+
+    .header-right { display: flex; align-items: center; gap: 1rem; }
+    .status-pill {
+      display: flex; align-items: center; gap: .4rem;
+      padding: .25rem .75rem; border-radius: 999px;
+      font-family: var(--font-mono); font-size: .7rem;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .status-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--muted);
+      transition: background .3s;
+    }
+    .status-dot.active { background: var(--success); box-shadow: 0 0 8px var(--success); animation: pulse 2s infinite; }
+    .status-dot.error  { background: var(--danger); }
+
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+    /* ─── MAIN GRID ─── */
+    main {
+      flex: 1; display: grid;
+      grid-template-columns: 300px 1fr 300px;
+      grid-template-rows: auto 1fr auto;
+      gap: 1.5rem; padding: 1.5rem 2rem;
+      max-width: 1400px; margin: 0 auto; width: 100%;
+    }
+
+    /* CONTROL PANEL */
+    .controls {
+      grid-column: 1;
+      grid-row: 1 / 3;
+      display: flex; flex-direction: column; gap: 1rem;
+    }
+
+    /* CENTER CONTENT */
+    .center-top { grid-column: 2; grid-row: 1; }
+    .center-feed { grid-column: 2; grid-row: 2; }
+
+    /* RIGHT PANEL */
+    .right-panel { grid-column: 3; grid-row: 1 / 3; display: flex; flex-direction: column; gap: 1rem; }
+
+    /* BOTTOM BAR */
+    .bottom-bar { grid-column: 1 / 4; grid-row: 3; }
+
+    /* ─── CARD ─── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .card-header {
+      padding: .75rem 1rem;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: .7rem; font-weight: 700; letter-spacing: .08em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    .card-header .badge {
+      padding: .15rem .5rem; border-radius: 999px;
+      background: rgba(99,179,237,.1); color: var(--accent2);
+      font-family: var(--font-mono); font-size: .65rem;
+    }
+    .card-body { padding: 1rem; }
+
+    /* ─── BUTTONS ─── */
+    .btn {
+      display: flex; align-items: center; justify-content: center; gap: .5rem;
+      padding: .65rem 1.25rem; border-radius: 10px;
+      border: 1px solid var(--border);
+      font-family: var(--font-head); font-size: .82rem; font-weight: 700;
+      cursor: pointer; transition: all .2s; width: 100%;
+      background: var(--surface2); color: var(--text);
+      letter-spacing: .01em;
+    }
+    .btn:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 12px var(--glow); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.primary:hover { background: #2563eb; box-shadow: 0 0 20px var(--glow); }
+    .btn.success { background: var(--success); border-color: var(--success); color: #fff; }
+    .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    .btn:disabled { opacity: .4; cursor: not-allowed; }
+    .btn-sm { padding: .35rem .75rem; font-size: .75rem; border-radius: 7px; width: auto; }
+
+    /* ─── BIG TOGGLE BUTTON ─── */
+    .toggle-btn {
+      position: relative; width: 100%; padding: 1.25rem;
+      border-radius: 14px; border: 1px solid var(--border);
+      background: var(--surface2); cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; gap: .5rem;
+      transition: all .3s; overflow: hidden;
+    }
+    .toggle-btn::after {
+      content: ''; position: absolute; inset: 0;
+      opacity: 0; transition: opacity .3s;
+    }
+    .toggle-btn.voice::after { background: radial-gradient(ellipse at 50% 120%, rgba(59,130,246,.2), transparent 70%); }
+    .toggle-btn.chat::after  { background: radial-gradient(ellipse at 50% 120%, rgba(6,182,212,.2), transparent 70%); }
+    .toggle-btn.active::after { opacity: 1; }
+    .toggle-btn.active.voice { border-color: var(--accent); box-shadow: 0 0 24px rgba(59,130,246,.2); }
+    .toggle-btn.active.chat  { border-color: var(--accent2); box-shadow: 0 0 24px rgba(6,182,212,.2); }
+    .toggle-icon { font-size: 1.8rem; line-height: 1; }
+    .toggle-label { font-size: .82rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+    .toggle-status { font-family: var(--font-mono); font-size: .65rem; color: var(--muted); }
+    .toggle-btn.active .toggle-status.voice-s { color: var(--accent); }
+    .toggle-btn.active .toggle-status.chat-s  { color: var(--accent2); }
+
+    /* ─── FORM INPUTS ─── */
+    .field { margin-bottom: .85rem; }
+    .field label { display: block; font-size: .7rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: .3rem; }
+    .field input, .field select {
+      width: 100%; padding: .55rem .75rem;
+      background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      font-family: var(--font-mono); font-size: .8rem;
+      outline: none; transition: border-color .2s;
+    }
+    .field input:focus, .field select:focus { border-color: var(--accent); }
+    .field input[type=range] { padding: .4rem 0; accent-color: var(--accent); }
+
+    /* ─── TRANSCRIPT FEED ─── */
+    .feed-container {
+      height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: .5rem;
+      scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+    }
+    .feed-item {
+      padding: .75rem 1rem; border-radius: 10px;
+      background: var(--surface2); border: 1px solid var(--border);
+      animation: slideIn .3s ease;
+    }
+    .feed-item.latest { border-color: rgba(59,130,246,.3); background: rgba(59,130,246,.06); }
+    @keyframes slideIn { from { opacity:0; transform:translateY(8px) } to { opacity:1; transform:none } }
+    .feed-tag {
+      font-size: .6rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .08em; margin-bottom: .3rem;
+    }
+    .feed-tag.es { color: var(--warn); }
+    .feed-tag.en { color: var(--success); }
+    .feed-original { font-family: var(--font-mono); font-size: .78rem; color: var(--muted); }
+    .feed-translated { font-size: .92rem; font-weight: 600; color: var(--text); }
+
+    /* ─── CHAT PANEL ─── */
+    .chat-feed {
+      height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: .4rem;
+      scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+    }
+    .chat-msg {
+      padding: .6rem .8rem; border-radius: 9px;
+      background: var(--surface2); border: 1px solid var(--border);
+      animation: slideIn .3s ease;
+    }
+    .chat-sender { font-size: .68rem; font-weight: 700; color: var(--accent2); margin-bottom: .15rem; }
+    .chat-original { font-size: .7rem; color: var(--muted); font-family: var(--font-mono); margin-bottom: .2rem; }
+    .chat-translated { font-size: .82rem; color: var(--text); }
+    .kick-emote-img { height: 1.15em; width: auto; vertical-align: -0.2em; display: inline; margin: 0 1px; }
+
+    /* ─── STATS BAR ─── */
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: .75rem; }
+    .stat-item { text-align: center; padding: .75rem; background: var(--surface2); border-radius: 10px; border: 1px solid var(--border); }
+    .stat-val { font-size: 1.4rem; font-weight: 800; font-family: var(--font-mono); color: var(--accent); }
+    .stat-val.warn { color: var(--warn); }
+    .stat-val.success { color: var(--success); }
+    .stat-label { font-size: .63rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-top: .2rem; }
+
+    /* ─── LATENCY INDICATOR ─── */
+    .latency-bar {
+      height: 4px; border-radius: 2px; background: var(--border);
+      overflow: hidden; margin-top: .5rem;
+    }
+    .latency-fill {
+      height: 100%; border-radius: 2px;
+      background: linear-gradient(90deg, var(--success), var(--warn));
+      transition: width .5s ease;
+    }
+
+    /* ─── OVERLAY LINK ─── */
+    .overlay-url {
+      display: flex; align-items: center; gap: .5rem;
+      padding: .5rem .75rem; border-radius: 8px;
+      background: var(--bg); border: 1px solid var(--border);
+      font-family: var(--font-mono); font-size: .72rem; color: var(--accent2);
+    }
+    .overlay-url button {
+      margin-left: auto; padding: .2rem .5rem; border-radius: 5px;
+      background: rgba(6,182,212,.1); border: 1px solid var(--accent2);
+      color: var(--accent2); font-size: .65rem; cursor: pointer;
+      font-family: var(--font-head); font-weight: 700;
+    }
+
+    /* ─── NOISE OVERLAY ─── */
+    body::after {
+      content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 999;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.03'/%3E%3C/svg%3E");
+      opacity: .4;
+    }
+
+    /* ─── SCROLLBAR ─── */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    /* ─── MISC ─── */
+    .sep { height: 1px; background: var(--border); margin: .5rem 0; }
+    .empty-state { text-align: center; padding: 2rem; color: var(--muted); font-size: .8rem; }
+    .empty-icon { font-size: 2rem; margin-bottom: .5rem; opacity: .3; }
+    .toast-area { position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 200; display: flex; flex-direction: column; gap: .5rem; }
+    .toast {
+      padding: .65rem 1rem; border-radius: 10px; font-size: .8rem;
+      background: var(--surface); border: 1px solid var(--border);
+      box-shadow: 0 8px 24px rgba(0,0,0,.4); max-width: 280px;
+      animation: toastIn .3s ease;
+    }
+    .toast.err { border-color: var(--danger); color: var(--danger); }
+    .toast.ok  { border-color: var(--success); color: var(--success); }
+    @keyframes toastIn { from { opacity:0; transform:translateX(20px) } to { opacity:1; transform:none } }
+
+    .client-advisory {
+      padding: .75rem 1rem;
+      border-radius: 12px;
+      border: 1px solid rgba(245,158,11,.35);
+      background: rgba(245,158,11,.08);
+      font-size: .78rem;
+      line-height: 1.45;
+      color: var(--text);
+    }
+    .client-advisory strong { color: var(--warn); }
+    .client-advisory .ur { display: block; margin-top: .45rem; color: var(--muted); font-size: .76rem; }
+
+    .lan-banner {
+      font-size: .72rem;
+      color: var(--muted);
+      padding: .45rem 1.25rem;
+      background: rgba(59,130,246,.07);
+      border-bottom: 1px solid var(--border);
+      line-height: 1.45;
+    }
+    .lan-banner code { font-size: .68rem; color: var(--accent); }
+
+    @media (max-width: 1100px) {
+      main { grid-template-columns: 260px 1fr; }
+      .right-panel { grid-column: 1; grid-row: 3; }
+      .bottom-bar  { grid-column: 1 / 3; grid-row: 4; }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🎙</div>
+      Stream<span>Translate</span>
+    </div>
+    <div class="header-right">
+      <div class="status-pill">
+        <div class="status-dot" id="ws-dot"></div>
+        <span id="ws-label">Connecting…</span>
+      </div>
+      <div class="status-pill">
+        <div class="status-dot" id="trans-dot"></div>
+        <span id="trans-label">Voice: OFF</span>
+      </div>
+      <div class="status-pill">
+        <div class="status-dot" id="chat-dot"></div>
+        <span id="chat-label">Chat: OFF</span>
+      </div>
+    </div>
+  </header>
+
+  {% if lan_ip %}
+  <div class="lan-banner">
+    <span data-i18n="hint_lan_banner">On another PC or phone on the same Wi‑Fi, open</span>
+    <code>http://{{ lan_ip }}:{{ config.flask_port }}/</code>
+    <span data-i18n="hint_lan_banner2">— OBS overlay URLs below also work with this address instead of localhost.</span>
+  </div>
+  {% endif %}
+
+  <!-- MAIN GRID -->
+  <main>
+
+    <!-- ── LEFT: CONTROLS ── -->
+    <aside class="controls">
+
+      <!-- Voice Translation Toggle -->
+      <button class="toggle-btn voice" id="btn-voice" onclick="toggleVoice()">
+        <div class="toggle-icon">🎙️</div>
+        <div class="toggle-label" data-i18n="lbl_voice_toggle">Voice Translation</div>
+        <div class="toggle-status voice-s" id="voice-status">Idle — Click to Start</div>
+      </button>
+
+      <!-- Chat Toggle -->
+      <button class="toggle-btn chat" id="btn-chat" onclick="toggleChat()">
+        <div class="toggle-icon">💬</div>
+        <div class="toggle-label" data-i18n="lbl_chat_toggle">Kick Chat Reader</div>
+        <div class="toggle-status chat-s" id="chat-status">Idle — Click to Start</div>
+      </button>
+
+      <div class="client-advisory" role="note">
+        <strong>Streamer / client:</strong> Do <strong>not</strong> use a <strong>headset or headphone mic</strong> for Voice Translation — use a <strong>USB or desk mic</strong> (or Elgato Wave <strong>Microphone</strong>, not <strong>Game</strong>). Headset drivers often hit Windows DirectSound errors.
+        Keep <strong>Mic</strong> and <strong>Output</strong> on <strong>Default</strong> unless you deliberately route English TTS through <strong>VB-Cable</strong> for OBS.
+        <span class="ur"><strong>Urdu:</strong> Voice translation ke liye <strong>headphone / headset wala mic use mat karo</strong> — <strong>USB ya desktop mic</strong> (ya Wave Microphone) use karo. Mic aur Output ko <strong>Default</strong> par rakho jab tak OBS ke liye VB-Cable set na karna ho. Agar purani setting atki ho to <code style="font-size:.68rem">config.json</code> me <code style="font-size:.68rem">mic_device_index</code> aur <code style="font-size:.68rem">output_device_index</code> ko <code style="font-size:.68rem">null</code> karke app dubara chalao.</span>
+      </div>
+
+      <!-- Settings -->
+      <div class="card">
+        <div class="card-header"><span data-i18n="hdr_settings">Settings</span> <span class="badge">runtime</span></div>
+        <div class="card-body">
+          <div class="field">
+            <label data-i18n="lbl_kick_ch">Kick Channel</label>
+            <input type="text" id="kick-channel" value="{{ config.kick_channel }}" placeholder="e.g. xqc" />
+          </div>
+          <div class="field">
+            <label data-i18n="lbl_ui_lang">Dashboard language</label>
+            <select id="ui-language">
+              <option value="en" {% if (config.ui_language or 'en') == 'en' %}selected{% endif %}>English</option>
+              <option value="es" {% if (config.ui_language or 'en') == 'es' %}selected{% endif %}>Español</option>
+            </select>
+          </div>
+          <div class="field">
+            <label data-i18n="lbl_openai">OpenAI API key</label>
+            <input type="password" id="key-openai" autocomplete="off" placeholder="sk-… (leave blank to keep)" />
+            <div class="key-hint" id="hint-openai" style="font-size:.62rem;color:var(--muted);margin-top:.2rem"></div>
+          </div>
+          <div class="field">
+            <label data-i18n="lbl_deepl">DeepL API key</label>
+            <input type="password" id="key-deepl" autocomplete="off" placeholder="" />
+            <div class="key-hint" id="hint-deepl" style="font-size:.62rem;color:var(--muted);margin-top:.2rem"></div>
+          </div>
+          <div class="field">
+            <label data-i18n="lbl_eleven_key">ElevenLabs API key</label>
+            <input type="password" id="key-eleven" autocomplete="off" placeholder="" />
+            <div class="key-hint" id="hint-eleven" style="font-size:.62rem;color:var(--muted);margin-top:.2rem"></div>
+          </div>
+          <div class="field">
+            <label data-i18n="lbl_google_key">Google Translate API key</label>
+            <input type="password" id="key-google" autocomplete="off" placeholder="" />
+            <div class="key-hint" id="hint-google" style="font-size:.62rem;color:var(--muted);margin-top:.2rem"></div>
+          </div>
+          <div class="field" style="border-bottom:1px solid var(--border);padding-bottom:.75rem;margin-bottom:.75rem">
+            <label style="display:flex;align-items:flex-start;gap:.5rem;cursor:pointer;font-weight:600">
+              <input type="checkbox" id="client-simple-defaults" style="margin-top:.15rem" {% if config.get('client_simple_defaults', true) %}checked{% endif %} />
+              <span data-i18n="lbl_client_simple">Use Windows default mic &amp; speaker only (recommended)</span>
+            </label>
+            <div style="font-size:.65rem;color:var(--muted);margin-top:.2rem;margin-left:1.35rem;line-height:1.35" data-i18n="hint_client_simple">
+              On (default): no device picking here — set Input and Output in Windows Settings → Sound. Uncheck only if you need manual device lists below + Save.
+            </div>
+          </div>
+          <div id="advanced-audio-panel">
+          <div class="field" style="padding-top:.25rem">
+            <span style="font-size:.68rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em" data-i18n="hdr_advanced_audio">Manual devices (optional)</span>
+          </div>
+          <div class="field">
+            <label data-i18n="lbl_mic">Mic Device</label>
+            <select id="mic-device"></select>
+            <div style="font-size:.65rem;color:var(--muted);margin-top:.25rem" data-i18n="hint_mic">This list is read from your PC. Pick your mic and Save — that input is what StreamTranslate uses (or Windows default if you leave “Default”).</div>
+          </div>
+          <div class="field">
+            <label data-i18n="lbl_out">Output Device</label>
+            <select id="out-device"></select>
+            <div style="font-size:.65rem;color:var(--muted);margin-top:.25rem" data-i18n="hint_out">This list is read from your PC. Pick where TTS should play and Save — or Default for Windows playback. VB-Cable only if you route into OBS.</div>
+          </div>
+          <div class="field">
+            <label data-i18n="lbl_mic_name">Mic device name <span style="font-weight:400;opacity:.85">(optional)</span></label>
+            <input type="text" id="mic-device-name" autocomplete="off" spellcheck="false" placeholder="e.g. Elgato Wave Link Microphone"
+              value="{{ (config.get('mic_device_name') or '') | e }}" style="width:100%;font-size:.75rem" />
+            <div style="font-size:.62rem;color:var(--muted);margin-top:.2rem;line-height:1.35" data-i18n="hint_mic_name">If set, overrides Mic dropdown / index after restart. Substring match on Windows device name.</div>
+          </div>
+          <div class="field">
+            <label data-i18n="lbl_out_name">TTS output device name <span style="font-weight:400;opacity:.85">(optional)</span></label>
+            <input type="text" id="output-device-name" autocomplete="off" spellcheck="false" placeholder="e.g. CABLE Input (VB-Audio Virtual Cable)"
+              value="{{ (config.get('output_device_name') or '') | e }}" style="width:100%;font-size:.75rem" />
+            <div style="font-size:.62rem;color:var(--muted);margin-top:.2rem;line-height:1.35" data-i18n="hint_out_name">Target VB-Cable **Input** for ElevenLabs → OBS. Overrides Output dropdown when non-empty.</div>
+          </div>
+          <div class="field">
+            <label data-i18n="lbl_monitor_name">Streamer monitor (headphones) <span style="font-weight:400;opacity:.85">(optional)</span></label>
+            <input type="text" id="streamer-monitoring-device" autocomplete="off" spellcheck="false" placeholder="e.g. Headphones (Realtek)"
+              value="{{ (config.get('streamer_monitoring_device') or '') | e }}" style="width:100%;font-size:.75rem" />
+            <div style="font-size:.62rem;color:var(--muted);margin-top:.2rem;line-height:1.35" data-i18n="hint_monitor_name">Plays the same TTS again to this output after the primary device (sequential). Use for local monitoring while OBS takes VB-Cable.</div>
+          </div>
+          <div class="field" style="margin-top:.35rem">
+            <label style="display:flex;align-items:flex-start;gap:.5rem;cursor:pointer;font-weight:500">
+              <input type="checkbox" id="smart-audio-routing" style="margin-top:.15rem" {% if config.get('smart_audio_routing', false) %}checked{% endif %} />
+              <span data-i18n="lbl_smart_audio">Auto-fix wrong Windows default device (advanced)</span>
+            </label>
+            <div style="font-size:.65rem;color:var(--muted);margin-top:.2rem;margin-left:1.35rem;line-height:1.35" data-i18n="hint_smart_audio">
+              Off (recommended): only the Mic and Output you choose above are used — or plain Windows default when “Default” is selected. Turn on only if sound still goes to the wrong device.
+            </div>
+          </div>
+          </div>
+          <div class="field" style="margin-top:.5rem;padding-top:.75rem;border-top:1px solid var(--border)">
+            <span style="font-size:.68rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em" data-i18n="hdr_discord_collab">Discord collab (1 PC)</span>
+            <p style="font-size:.62rem;color:var(--accent);margin:.4rem 0 .35rem;line-height:1.45;font-weight:600" data-i18n="collab_best_title">Recommended setup: two VB-Cable pairs (Cable A + Cable B)</p>
+            <p style="font-size:.62rem;color:var(--muted);margin:0 0 .45rem;line-height:1.45" data-i18n="collab_best_why">
+              One cable cannot cleanly separate “Discord call audio into the app” and “English TTS out to Discord mic” at the same time. Install a second VB-Audio virtual cable (official VB-Cable A+B / donation) or use VoiceMeeter — then map indices below from the device list.
+            </p>
+            <p style="font-size:.62rem;color:var(--muted);margin:0 0 .35rem;line-height:1.45">
+              <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener">VB-Audio Cable</a> — add a second pair if you only have one.
+            </p>
+            <ol style="font-size:.62rem;color:var(--muted);margin:0 0 .5rem 1.1rem;line-height:1.55;padding:0">
+              <li><strong>Cable A — partner → you:</strong> Discord → Voice → <strong>Output</strong> = <strong>CABLE A Input</strong> (playback). StreamTranslate → <strong>Loopback capture</strong> = <strong>CABLE A Output</strong> (recording index).</li>
+              <li><strong>Cable B — you → partner:</strong> StreamTranslate → <strong>Uplink playback</strong> = <strong>CABLE B Input</strong> (playback). Discord → <strong>Input (mic)</strong> = <strong>CABLE B Output</strong> (recording).</li>
+              <li><strong>Listen:</strong> <strong>Listen playback</strong> = your <strong>Headphones</strong> index (Spanish TTS only in your ears).</li>
+              <li><strong>Restart voice:</strong> Save → Voice <strong>OFF</strong> → <strong>ON</strong> (starts loopback thread).</li>
+            </ol>
+            <label style="display:flex;align-items:flex-start;gap:.5rem;cursor:pointer;font-weight:500">
+              <input type="checkbox" id="discord-collab-mode" style="margin-top:.15rem" {% if config.get('discord_collab_mode') %}checked{% endif %} />
+              <span data-i18n="collab_enable">Enable Discord loopback path (partner EN → your ears as ES)</span>
+            </label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.5rem">
+              <div class="field" style="margin:0">
+                <label style="font-size:.65rem">Loopback capture index</label>
+                <input type="text" inputmode="numeric" id="discord-collab-loopback" placeholder="e.g. 10" style="width:100%"
+                  value="{% if config.get('discord_collab_loopback_device_index') is not none %}{{ config.get('discord_collab_loopback_device_index') }}{% endif %}" />
+              </div>
+              <div class="field" style="margin:0">
+                <label style="font-size:.65rem">Uplink playback index (EN TTS)</label>
+                <input type="text" inputmode="numeric" id="discord-collab-uplink" placeholder="e.g. 12" style="width:100%"
+                  value="{% if config.get('discord_collab_uplink_output_index') is not none %}{{ config.get('discord_collab_uplink_output_index') }}{% endif %}" />
+              </div>
+              <div class="field" style="margin:0">
+                <label style="font-size:.65rem">Listen playback index (ES TTS)</label>
+                <input type="text" inputmode="numeric" id="discord-collab-listen" placeholder="headphones" style="width:100%"
+                  value="{% if config.get('discord_collab_listen_output_index') is not none %}{{ config.get('discord_collab_listen_output_index') }}{% endif %}" />
+              </div>
+              <div class="field" style="margin:0">
+                <label style="font-size:.65rem">Loopback silence RMS</label>
+                <input type="text" inputmode="decimal" id="discord-collab-rms" style="width:100%"
+                  value="{{ config.get('discord_collab_silence_rms', 800) }}" />
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.45rem">
+              <div class="field" style="margin:0">
+                <label style="font-size:.65rem" data-i18n="lbl_collab_lb_name">Loopback device name</label>
+                <input type="text" id="discord-collab-loopback-name" placeholder="CABLE A Output…" style="width:100%;font-size:.72rem"
+                  value="{{ (config.get('discord_collab_loopback_device_name') or '') | e }}" />
+              </div>
+              <div class="field" style="margin:0">
+                <label style="font-size:.65rem" data-i18n="lbl_collab_up_name">Uplink output name</label>
+                <input type="text" id="discord-collab-uplink-name" placeholder="CABLE B Input…" style="width:100%;font-size:.72rem"
+                  value="{{ (config.get('discord_collab_uplink_output_name') or '') | e }}" />
+              </div>
+              <div class="field" style="margin:0;grid-column:1/-1">
+                <label style="font-size:.65rem" data-i18n="lbl_collab_listen_name">Listen playback name</label>
+                <input type="text" id="discord-collab-listen-name" placeholder="Headphones…" style="width:100%;font-size:.72rem"
+                  value="{{ (config.get('discord_collab_listen_device_name') or '') | e }}" />
+              </div>
+            </div>
+          </div>
+          <div class="field" style="margin-top:.5rem;padding-top:.65rem;border-top:1px solid var(--border)">
+            <label style="display:flex;align-items:flex-start;gap:.5rem;cursor:pointer;font-weight:500">
+              <input type="checkbox" id="voice-public-english-only" style="margin-top:.15rem" {% if config.get('voice_public_english_only') %}checked{% endif %} />
+              <span data-i18n="lbl_voice_english_only">Audience / stream: English only (hide Spanish transcript on dashboard &amp; OBS subtitles)</span>
+            </label>
+            <div style="font-size:.62rem;color:var(--muted);margin:.2rem 0 0 1.35rem;line-height:1.4" data-i18n="hint_voice_english_only">
+              Does not remove your spoken Spanish from the room — it stops broadcasting the Spanish text line to overlays and the live feed. For viewer audio, use only the VB-Cable English track in OBS. Latency breakdown: open /api/diagnostics (JSON) in a browser.
+            </div>
+          </div>
+          <div class="field">
+            <label data-i18n="lbl_tts_voice">TTS voice (ElevenLabs)</label>
+            <div style="display:flex;gap:.4rem;align-items:center">
+              <select id="tts-voice" style="flex:1">
+                <option value="EXAVITQu4vr4xnSDxMaL">Bella — female (default)</option>
+                <option value="pNInz6obpgDQGcFmaJgB">Adam — male</option>
+                <option value="VR6AewLTigWG4xSOukaG">Josh — male</option>
+              </select>
+              <button type="button" class="btn" style="white-space:nowrap;padding:.25rem .6rem;font-size:.68rem" onclick="fetchElevenLabsVoices()" id="btn-fetch-voices" data-i18n="btn_fetch_voices">Fetch my voices</button>
+            </div>
+            <div style="font-size:.62rem;color:var(--muted);margin-top:.2rem;line-height:1.35" data-i18n="hint_fetch_voices">Click to load all voices from your ElevenLabs account (cloned + library) into the dropdown above.</div>
+          </div>
+          <div class="field">
+            <label data-i18n="lbl_tts_voice_clone">Custom Voice ID (clone / any library voice)</label>
+            <input type="text" id="tts-voice-id-custom" autocomplete="off" spellcheck="false" placeholder="Paste Voice ID from ElevenLabs → Voices"
+              style="width:100%;font-family:ui-monospace,monospace;font-size:.72rem" />
+            <div style="font-size:.62rem;color:var(--muted);margin-top:.25rem;line-height:1.45" data-i18n="hint_tts_voice_clone">
+              Leave empty to use the preset above. If you paste a Voice ID here, it overrides the dropdown when you Save. Use ElevenLabs Instant Voice Clone (or any voice), copy the ID, Save, then Test TTS.
+            </div>
+          </div>
+          <div class="field">
+            <label><span data-i18n="lbl_tts_stab">TTS Stability:</span> <span id="stab-val">{{ config.tts_stability }}</span></label>
+            <input type="range" id="tts-stability" min="0" max="1" step="0.05" value="{{ config.tts_stability }}"
+              oninput="document.getElementById('stab-val').textContent=this.value" />
+          </div>
+          <div class="field">
+            <label><span data-i18n="lbl_tts_sim">TTS Similarity:</span> <span id="sim-val">{{ config.tts_similarity_boost }}</span></label>
+            <input type="range" id="tts-similarity" min="0" max="1" step="0.05" value="{{ config.tts_similarity_boost }}"
+              oninput="document.getElementById('sim-val').textContent=this.value" />
+          </div>
+          <button class="btn" onclick="saveSettings()">💾 <span data-i18n="btn_save">Save Settings</span></button>
+        </div>
+      </div>
+
+      <!-- TTS Test -->
+      <div class="card">
+        <div class="card-header" data-i18n="hdr_test_tts">Test TTS</div>
+        <div class="card-body">
+          <div class="field">
+            <input type="text" id="test-text" value="Hello, this is a test of the translation system." />
+          </div>
+          <button class="btn primary" onclick="testTTS()"><span data-i18n="btn_test_tts">▶ Play via ElevenLabs</span></button>
+        </div>
+      </div>
+
+      <!-- OBS Overlay URL -->
+      <div class="card">
+        <div class="card-header" data-i18n="hdr_obs">OBS browser sources</div>
+        <div class="card-body">
+          <p style="font-size:.68rem;color:var(--muted);line-height:1.45;margin-bottom:.5rem" data-i18n="obs_hint">
+            Use <strong>combined</strong> or <strong>two separate</strong> sources (chat + subtitles). For <strong>viewer audio</strong>: add OBS → Audio Input → <strong>VB-Audio CABLE Output</strong> and mix it in (not only your headphones).
+          </p>
+          <div class="field" style="margin-bottom:.35rem"><label style="font-size:.65rem" data-i18n="obs_combined">Combined</label></div>
+          <div class="overlay-url" style="margin-bottom:.6rem"><span id="url-combined">http://localhost:{{ config.flask_port }}/overlay</span><button type="button" onclick="copyTxt('url-combined')">Copy</button></div>
+          <div class="field" style="margin-bottom:.35rem"><label style="font-size:.65rem" data-i18n="obs_chat_only">Chat only</label></div>
+          <div class="overlay-url" style="margin-bottom:.6rem"><span id="url-chat">http://localhost:{{ config.flask_port }}/overlay/chat</span><button type="button" onclick="copyTxt('url-chat')">Copy</button></div>
+          <div class="field" style="margin-bottom:.35rem"><label style="font-size:.65rem" data-i18n="obs_subs_only">Subtitles only</label></div>
+          <div class="overlay-url" style="margin-bottom:.6rem"><span id="url-subs">http://localhost:{{ config.flask_port }}/overlay/subtitles</span><button type="button" onclick="copyTxt('url-subs')">Copy</button></div>
+          {% if lan_ip %}
+          <p style="font-size:.65rem;color:var(--accent);margin:.65rem 0 .35rem" data-i18n="hdr_obs_lan">Same URLs on your LAN (replace localhost)</p>
+          <div class="field" style="margin-bottom:.35rem"><label style="font-size:.65rem" data-i18n="obs_combined">Combined</label></div>
+          <div class="overlay-url" style="margin-bottom:.6rem"><span id="url-combined-lan">http://{{ lan_ip }}:{{ config.flask_port }}/overlay</span><button type="button" onclick="copyTxt('url-combined-lan')">Copy</button></div>
+          <div class="field" style="margin-bottom:.35rem"><label style="font-size:.65rem" data-i18n="obs_chat_only">Chat only</label></div>
+          <div class="overlay-url" style="margin-bottom:.6rem"><span id="url-chat-lan">http://{{ lan_ip }}:{{ config.flask_port }}/overlay/chat</span><button type="button" onclick="copyTxt('url-chat-lan')">Copy</button></div>
+          <div class="field" style="margin-bottom:.35rem"><label style="font-size:.65rem" data-i18n="obs_subs_only">Subtitles only</label></div>
+          <div class="overlay-url"><span id="url-subs-lan">http://{{ lan_ip }}:{{ config.flask_port }}/overlay/subtitles</span><button type="button" onclick="copyTxt('url-subs-lan')">Copy</button></div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header" data-i18n="hdr_power">Power</div>
+        <div class="card-body">
+          <button type="button" class="btn danger" onclick="shutdownApp()" data-i18n="btn_shutdown">Shut down app</button>
+          <p style="font-size:.65rem;color:var(--muted);margin-top:.5rem" data-i18n="hint_shutdown">Stops this server completely. Start again with run.bat.</p>
+        </div>
+      </div>
+
+      {% if config.kick_oauth_enabled %}
+      <div class="card" id="kick-oauth-card">
+        <div class="card-header"><span data-i18n="hdr_kick_oauth">Kick — post to chat</span> <span class="badge">OAuth</span></div>
+        <div class="card-body">
+          <p style="font-size:.68rem;color:var(--muted);margin-bottom:.75rem;line-height:1.45;" data-i18n="kick_oauth_intro">
+            Client flow (no curl): connect once below, then send a test message or turn on kick_post_translated_to_chat in config.json for auto-posted translations.
+          </p>
+          <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.6rem;">
+            <a class="btn primary" href="/kick/oauth/login" target="_blank" rel="noopener" data-i18n="btn_kick_connect">Connect Kick account</a>
+            <button type="button" class="btn" onclick="refreshKickOAuthStatus()" data-i18n="btn_kick_refresh">Refresh status</button>
+          </div>
+          <div id="kick-oauth-status" style="font-family:var(--font-mono);font-size:.65rem;color:var(--muted);margin-bottom:.75rem;">Loading…</div>
+          <div class="field">
+            <label data-i18n="lbl_kick_msg">Message to Kick chat</label>
+            <textarea id="kick-manual-msg" rows="3" placeholder="e.g. English overlay is live — test"
+              style="width:100%;resize:vertical;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:.5rem;color:var(--text);font-family:inherit;font-size:.82rem;"></textarea>
+          </div>
+          <label style="display:flex;align-items:center;gap:.45rem;font-size:.72rem;margin:.5rem 0;color:var(--muted);cursor:pointer;">
+            <input type="checkbox" id="kick-send-prefix" checked />
+            <span data-i18n="lbl_kick_prefix">Prepend chat prefix from config (kick_post_chat_prefix)</span>
+          </label>
+          <button type="button" class="btn primary" onclick="sendKickManualChat()" data-i18n="btn_kick_send">Send to Kick chat</button>
+        </div>
+      </div>
+      {% endif %}
+
+    </aside>
+
+    <!-- ── CENTER TOP: LIVE TRANSCRIPT ── -->
+    <div class="center-top">
+      <div class="card">
+        <div class="card-header">
+          <span data-i18n="hdr_live_transcript">Live Transcript</span>
+          <div style="display:flex;gap:.5rem">
+            <span class="badge" style="color:var(--warn)">🇪🇸 ES</span>
+            <span class="badge" style="color:var(--success)">→ 🇺🇸 EN</span>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="feed-container" id="transcript-feed">
+            <div class="empty-state">
+              <div class="empty-icon">🎙️</div>
+              <div data-i18n="empty_transcript">Start Voice Translation to see live transcripts here</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── CENTER FEED: (empty row stretch) ── -->
+    <div class="center-feed">
+      <!-- audio visualizer / waveform placeholder -->
+      <div class="card" style="height:100%">
+        <div class="card-header" data-i18n="hdr_audio_level">Audio Level</div>
+        <div style="font-size:.62rem;color:var(--muted);padding:0 .85rem .25rem;line-height:1.35" data-i18n="hint_audio_viz">
+          Visual only: waves pulse after each transcript line above — not a live mic meter. If transcripts stay empty, check mic volume / Wave Link (Windows Settings → Sound → Input).
+        </div>
+        <div class="card-body" style="display:flex;align-items:center;justify-content:center;height:calc(100% - 44px)">
+          <canvas id="viz-canvas" width="600" height="80" style="width:100%;opacity:.7"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── RIGHT: CHAT PANEL ── -->
+    <aside class="right-panel">
+      <div class="card" style="flex:1">
+        <div class="card-header">
+          <span data-i18n="hdr_kick_chat">Kick Chat</span> <span class="badge" data-i18n="badge_translated">translated</span>
+        </div>
+        <div class="card-body" style="padding:.5rem">
+          <div class="chat-feed" id="chat-feed">
+            <div class="empty-state">
+              <div class="empty-icon">💬</div>
+              <div data-i18n="empty_chat">Start Chat Reader to see messages</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ── BOTTOM: STATS ── -->
+    <div class="bottom-bar">
+      <div class="card">
+        <div class="card-header"><span data-i18n="hdr_stats">Pipeline &amp; usage</span></div>
+        <div class="card-body">
+          <div class="stats-grid">
+            <div class="stat-item">
+              <div class="stat-val" id="stat-transcriptions">0</div>
+              <div class="stat-label" data-i18n="st_trans">Transcriptions</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-val" id="stat-translations">0</div>
+              <div class="stat-label" data-i18n="st_trn">Translations</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-val" id="stat-tts">0</div>
+              <div class="stat-label" data-i18n="st_tts">TTS Calls</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-val" id="stat-chat">0</div>
+              <div class="stat-label" data-i18n="st_chat">Chat Msgs</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-val warn" id="stat-latency">—</div>
+              <div class="stat-label" data-i18n="st_lat">Avg Latency ms</div>
+              <div class="latency-bar">
+                <div class="latency-fill" id="latency-bar-fill" style="width:0%"></div>
+              </div>
+            </div>
+          </div>
+          <div style="font-size:.62rem;color:var(--muted);margin-top:.4rem;line-height:1.35;min-height:1.15rem;font-family:ui-monospace,monospace" id="stat-latency-detail"></div>
+          <div class="stats-grid" style="margin-top:.75rem;padding-top:.75rem;border-top:1px solid var(--border)">
+            <div class="stat-item">
+              <div class="stat-val" id="stat-whisper-sec">0</div>
+              <div class="stat-label" data-i18n="st_wsec">Whisper sec</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-val" id="stat-tr-chars">0</div>
+              <div class="stat-label" data-i18n="st_trchar">Trans. chars</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-val" id="stat-el-chars">0</div>
+              <div class="stat-label" data-i18n="st_elch">TTS chars</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-val success" id="stat-est-usd">$0.00</div>
+              <div class="stat-label" data-i18n="st_usd_sess">Est. session (USD)</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-val success" id="stat-today-usd">$0.00</div>
+              <div class="stat-label" data-i18n="st_usd_day">Est. today (USD)</div>
+            </div>
+          </div>
+          <p style="font-size:.62rem;color:var(--muted);margin-top:.5rem;line-height:1.4" data-i18n="hint_cost">
+            Cost is approximate — edit cost_* fields in config.json to match your provider invoices. Today’s total is stored in usage_daily.json.
+          </p>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- TOAST AREA -->
+<div class="toast-area" id="toast-area"></div>
+
+<script>
+// Server defaults for device dropdowns (null = Default)
+const STCFG = {
+  mic_device_index: {{ config.mic_device_index | tojson }},
+  output_device_index: {{ config.output_device_index | tojson }},
+  mic_device_name: {{ (config.get('mic_device_name') or '') | tojson }},
+  output_device_name: {{ (config.get('output_device_name') or '') | tojson }},
+  streamer_monitoring_device: {{ (config.get('streamer_monitoring_device') or '') | tojson }},
+  discord_collab_loopback_device_name: {{ (config.get('discord_collab_loopback_device_name') or '') | tojson }},
+  discord_collab_uplink_output_name: {{ (config.get('discord_collab_uplink_output_name') or '') | tojson }},
+  discord_collab_listen_device_name: {{ (config.get('discord_collab_listen_device_name') or '') | tojson }},
+};
+const EMOTE_BASE = {{ (config.kick_emote_image_base | default('https://files.kick.com/emotes/{id}/fullsize')) | tojson }};
+const UI_LANG_DEFAULT = {{ (config.ui_language or 'en') | tojson }};
+function currentLang() {
+  const sel = document.getElementById('ui-language');
+  return (sel && sel.value) ? sel.value : UI_LANG_DEFAULT;
+}
+
+const I18N = {
+  en: {
+    hdr_settings:'Settings', lbl_kick_ch:'Kick Channel', lbl_ui_lang:'Dashboard language',
+    lbl_openai:'OpenAI API key', lbl_deepl:'DeepL API key', lbl_eleven_key:'ElevenLabs API key',
+    lbl_google_key:'Google Translate API key', lbl_mic:'Mic Device', lbl_out:'Output Device',
+    lbl_tts_voice:'TTS voice (ElevenLabs)', lbl_tts_voice_clone:'Custom Voice ID (clone / any library voice)',
+    hint_tts_voice_clone:'Leave empty to use the preset above. If you paste a Voice ID here, it overrides the dropdown when you Save. Use ElevenLabs Instant Voice Clone (or any voice), copy the ID, Save, then Test TTS.',
+    btn_fetch_voices:'Fetch my voices',
+    hint_fetch_voices:'Click to load all voices from your ElevenLabs account (cloned + library) into the dropdown above.',
+    lbl_tts_stab:'TTS Stability:', lbl_tts_sim:'TTS Similarity:',
+    hint_mic:'This list is read from your PC. Pick your mic and Save — that input is what StreamTranslate uses (or Windows default if you leave “Default”).',
+    lbl_mic_name:'Mic device name (optional)',
+    hint_mic_name:'If set, overrides Mic dropdown / index after restart. Substring match on Windows device name.',
+    lbl_out_name:'TTS output device name (optional)',
+    hint_out_name:'Target VB-Cable Input for ElevenLabs → OBS. Overrides Output dropdown when non-empty.',
+    lbl_monitor_name:'Streamer monitor / headphones (optional)',
+    hint_monitor_name:'Plays the same TTS again to this output after the primary device (sequential). Use for local monitoring while OBS takes VB-Cable.',
+    lbl_collab_lb_name:'Loopback device name',
+    lbl_collab_up_name:'Uplink output name',
+    lbl_collab_listen_name:'Listen playback name',
+    hint_out:'This list is read from your PC. Pick where TTS should play and Save — or Default for Windows playback. VB-Cable only if you route into OBS.',
+    lbl_smart_audio:'Auto-fix wrong Windows default device (advanced)',
+    hint_smart_audio:'Off (recommended): only the Mic and Output you choose above are used — or plain Windows default when “Default” is selected. Turn on only if sound still goes to the wrong device.',
+    hdr_advanced_audio:'Manual devices (optional)',
+    lbl_client_simple:'Use Windows default mic & speaker only (recommended)',
+    hint_client_simple:'On (default): no picking devices here — set Input and Output in Windows Settings → Sound. Uncheck only if you need the manual lists below + Save.',
+    btn_save:'Save Settings', hdr_obs:'OBS browser sources',
+    obs_hint:'Use combined or two separate sources (chat + subtitles). For viewer audio: add OBS → Audio Input → VB-Audio CABLE Output and mix it in (not only your headphones).',
+    obs_combined:'Combined', obs_chat_only:'Chat only', obs_subs_only:'Subtitles only',
+    hdr_obs_lan:'Same URLs on your LAN (replace localhost)',
+    hint_lan_banner:'On another PC or phone on the same Wi‑Fi, open',
+    hint_lan_banner2:'— OBS overlay URLs below also work with this address instead of localhost.',
+    hdr_power:'Power', btn_shutdown:'Shut down app',
+    hint_shutdown:'Stops this server completely. Start again with run.bat.',
+    hdr_stats:'Pipeline & usage', st_trans:'Transcriptions', st_trn:'Translations', st_tts:'TTS Calls', st_chat:'Chat Msgs',
+    st_lat:'Avg Latency ms', st_wsec:'Whisper sec', st_trchar:'Trans. chars', st_elch:'TTS chars',
+    st_usd_sess:'Est. session (USD)', st_usd_day:'Est. today (USD)',
+    hint_cost:'Cost is approximate — edit cost_* fields in config.json to match your provider invoices. Today’s total is stored in usage_daily.json.',
+    key_set:'(saved in config)', key_empty:'(not set — add and Save)',
+    lbl_voice_toggle:'Voice Translation', lbl_chat_toggle:'Kick Chat Reader',
+    hdr_test_tts:'Test TTS', btn_test_tts:'▶ Play via ElevenLabs',
+    hdr_live_transcript:'Live Transcript', hdr_audio_level:'Audio Level',
+    hint_audio_viz:'Visual only: waves pulse after each transcript line above — not a live mic meter. If transcripts stay empty, check mic volume / Wave Link (Windows Settings → Sound → Input).',
+    hdr_kick_chat:'Kick Chat', badge_translated:'translated',
+    empty_transcript:'Start Voice Translation to see live transcripts here',
+    empty_chat:'Start Chat Reader to see messages',
+    hdr_kick_oauth:'Kick — post to chat',
+    kick_oauth_intro:'Client flow (no curl): connect once below, then send a test message or turn on kick_post_translated_to_chat in config.json for auto-posted translations.',
+    btn_kick_connect:'Connect Kick account', btn_kick_refresh:'Refresh status',
+    lbl_kick_msg:'Message to Kick chat', lbl_kick_prefix:'Prepend chat prefix from config (kick_post_chat_prefix)',
+    btn_kick_send:'Send to Kick chat',
+    oauth_loading:'Loading…', oauth_signed_in:'Signed in — tokens OK. Auto-post each translated chat line:',
+    oauth_not_signed:'Not signed in — open “Connect Kick account”, approve on Kick, then refresh.',
+    oauth_err:'Could not load OAuth status',
+    feed_tag_es:'🇪🇸 Original', feed_tag_en:'🇺🇸 Translation',
+    toast_connect:'Connected to StreamTranslate', toast_disconnect:'Disconnected from server',
+    ws_connected:'Connected', ws_disconnected:'Disconnected',
+    voice_on:'Voice:', voice_live:'LIVE', voice_off:'OFF',
+    chat_on:'Chat:', chat_live:'LIVE', chat_off:'OFF',
+    voice_status_live:'● LIVE — Listening…', voice_status_idle:'Idle — Click to Start',
+    chat_status_live:'● LIVE — Reading…', chat_status_idle:'Idle — Click to Start',
+    toast_voice_on:'🎙 Voice translation started', toast_voice_off:'⏹ Voice translation stopped',
+    toast_chat_on:'💬 Chat reader started', toast_chat_off:'⏹ Chat reader stopped',
+    save_failed:'Save failed',
+    test_tts_sending:'Sending to ElevenLabs…', test_tts_playing:'🔊 Playing via VB-Cable',
+    copy_url:'📋 URL copied!',
+    shutdown_confirm:'Stop StreamTranslate completely?', shutting_down:'Shutting down…', shutdown_fail:'Shutdown failed',
+    on:'ON', off:'OFF',
+    kick_connected:'Kick account connected',
+    kick_msg_empty:'Enter a message first',
+    kick_posting:'Posting to Kick…',
+    kick_posted:'Posted to Kick chat',
+    hdr_discord_collab:'Discord collab (1 PC)',
+    collab_best_title:'Recommended: two VB-Cable pairs (Cable A + Cable B)',
+    collab_best_why:'One cable cannot cleanly split “Discord call into the app” and “English TTS to Discord mic”. Add a second VB-Audio cable (official A+B / donation) or use VoiceMeeter — then pick indices from the device list.',
+    collab_enable:'Enable Discord loopback (partner EN → your ears as ES)',
+    collab_err_dup:'Discord collab: Loopback and Uplink must be different indices (Cable A vs Cable B).',
+    lbl_voice_english_only:'Audience / stream: English only (hide Spanish transcript on dashboard & OBS subtitles)',
+    hint_voice_english_only:'Does not remove your spoken Spanish from the room — it stops broadcasting the Spanish text line to overlays and the live feed. For viewer audio, use only the VB-Cable English track in OBS. Latency: open /api/diagnostics in a browser (JSON). After changing this, refresh OBS Browser Sources.',
+  },
+  es: {
+    hdr_settings:'Ajustes', lbl_kick_ch:'Canal de Kick', lbl_ui_lang:'Idioma del panel',
+    lbl_openai:'Clave API de OpenAI', lbl_deepl:'Clave API de DeepL', lbl_eleven_key:'Clave API de ElevenLabs',
+    lbl_google_key:'Clave API de Google Translate', lbl_mic:'Micrófono', lbl_out:'Salida de audio',
+    lbl_tts_voice:'Voz TTS (ElevenLabs)', lbl_tts_voice_clone:'ID de voz personalizada (clon / biblioteca)',
+    hint_tts_voice_clone:'Déjalo vacío para usar el preset de arriba. Si pegas un Voice ID, sustituye al menú al Guardar. Crea un clon en ElevenLabs (Instant Voice Clone), copia el ID, Guarda y prueba TTS.',
+    btn_fetch_voices:'Cargar mis voces',
+    hint_fetch_voices:'Carga todas las voces de tu cuenta de ElevenLabs (clonadas + biblioteca) en el menú de arriba.',
+    lbl_tts_stab:'Estabilidad TTS:', lbl_tts_sim:'Similitud TTS:',
+    hint_mic:'Esta lista sale de tu PC. Elige el micrófono y Guardar — StreamTranslate usará solo ese (o el predeterminado de Windows si dejas “Predeterminado”).',
+    lbl_mic_name:'Nombre del micrófono (opcional)',
+    hint_mic_name:'Si lo rellenas, sustituye al menú / índice tras reiniciar. Coincidencia por subcadena con el nombre en Windows.',
+    lbl_out_name:'Nombre de salida TTS (opcional)',
+    hint_out_name:'Apunta a VB-Cable Input para ElevenLabs → OBS. Sustituye al menú Salida si no está vacío.',
+    lbl_monitor_name:'Monitor del streamer / auriculares (opcional)',
+    hint_monitor_name:'Reproduce el mismo TTS en serie en este dispositivo tras el principal. Para oír localmente mientras OBS usa VB-Cable.',
+    lbl_collab_lb_name:'Nombre dispositivo loopback',
+    lbl_collab_up_name:'Nombre salida uplink',
+    lbl_collab_listen_name:'Nombre salida escucha',
+    hint_out:'Esta lista sale de tu PC. Elige dónde reproducir el TTS y Guardar — o Predeterminado para la salida de Windows. VB-Cable solo si enrutas a OBS.',
+    lbl_smart_audio:'Corregir automáticamente el dispositivo predeterminado incorrecto (avanzado)',
+    hint_smart_audio:'Desactivado (recomendado): solo se usan el Mic y la Salida que elijas arriba — o el predeterminado de Windows con “Predeterminado”. Activa solo si el audio sigue yendo al dispositivo equivocado.',
+    hdr_advanced_audio:'Dispositivos manuales (opcional)',
+    lbl_client_simple:'Usar solo micrófono y altavoz predeterminados de Windows (recomendado)',
+    hint_client_simple:'Activado (predeterminado): no elijas aquí — configura Entrada y Salida en Windows → Sonido. Desactiva solo si necesitas los menús manuales abajo + Guardar.',
+    btn_save:'Guardar ajustes', hdr_obs:'Fuentes del navegador en OBS',
+    obs_hint:'Usa combinado o dos fuentes separadas (chat + subtítulos). Para que los espectadores oigan el audio: OBS → Entrada de audio → VB-Audio CABLE Output y súbelo en la mezcla.',
+    obs_combined:'Combinado', obs_chat_only:'Solo chat', obs_subs_only:'Solo subtítulos',
+    hdr_obs_lan:'Mismas URLs en tu LAN (sustituye localhost)',
+    hint_lan_banner:'En otro PC o móvil en la misma Wi‑Fi, abre',
+    hint_lan_banner2:'— Las URLs del overlay abajo también funcionan con esta dirección en lugar de localhost.',
+    hdr_power:'Apagar', btn_shutdown:'Apagar aplicación',
+    hint_shutdown:'Detiene por completo este servidor. Vuelve a iniciar con run.bat.',
+    hdr_stats:'Pipeline y uso', st_trans:'Transcripciones', st_trn:'Traducciones', st_tts:'Llamadas TTS', st_chat:'Mensajes chat',
+    st_lat:'Latencia media ms', st_wsec:'Seg. Whisper', st_trchar:'Caracts. trad.', st_elch:'Caracts. TTS',
+    st_usd_sess:'Sesión est. (USD)', st_usd_day:'Hoy est. (USD)',
+    hint_cost:'El coste es aproximado — edita cost_* en config.json según tus facturas. El total del día se guarda en usage_daily.json.',
+    key_set:'(guardado en config)', key_empty:'(vacío — añade y Guardar)',
+    lbl_voice_toggle:'Traducción de voz', lbl_chat_toggle:'Lector de chat Kick',
+    hdr_test_tts:'Probar TTS', btn_test_tts:'▶ Reproducir (ElevenLabs)',
+    hdr_live_transcript:'Transcripción en vivo', hdr_audio_level:'Nivel de audio',
+    hint_audio_viz:'Solo visual: la onda pulsa tras cada línea de transcripción arriba — no es un medidor de micrófono en vivo. Si no hay transcripción, revisa el volumen del mic / Wave Link (Windows → Sonido → Entrada).',
+    hdr_kick_chat:'Chat Kick', badge_translated:'traducido',
+    empty_transcript:'Inicia traducción de voz para ver transcripciones aquí',
+    empty_chat:'Inicia el lector de chat para ver mensajes',
+    hdr_kick_oauth:'Kick — publicar en el chat',
+    kick_oauth_intro:'Flujo cliente (sin curl): conéctate abajo, envía un mensaje de prueba o activa kick_post_translated_to_chat en config.json para publicar traducciones.',
+    btn_kick_connect:'Conectar cuenta Kick', btn_kick_refresh:'Actualizar estado',
+    lbl_kick_msg:'Mensaje al chat Kick', lbl_kick_prefix:'Prefijo desde config (kick_post_chat_prefix)',
+    btn_kick_send:'Enviar al chat Kick',
+    oauth_loading:'Cargando…', oauth_signed_in:'Sesión iniciada — tokens OK. Auto-publicar cada línea traducida:',
+    oauth_not_signed:'Sin iniciar sesión — abre «Conectar cuenta Kick», aprueba en Kick y actualiza.',
+    oauth_err:'No se pudo cargar el estado OAuth',
+    feed_tag_es:'🇪🇸 Original', feed_tag_en:'🇺🇸 Traducción',
+    toast_connect:'Conectado a StreamTranslate', toast_disconnect:'Desconectado del servidor',
+    ws_connected:'Conectado', ws_disconnected:'Desconectado',
+    voice_on:'Voz:', voice_live:'EN VIVO', voice_off:'APAGADO',
+    chat_on:'Chat:', chat_live:'EN VIVO', chat_off:'APAGADO',
+    voice_status_live:'● EN VIVO — Escuchando…', voice_status_idle:'Inactivo — Clic para iniciar',
+    chat_status_live:'● EN VIVO — Leyendo…', chat_status_idle:'Inactivo — Clic para iniciar',
+    toast_voice_on:'🎙 Traducción de voz iniciada', toast_voice_off:'⏹ Traducción de voz detenida',
+    toast_chat_on:'💬 Lector de chat iniciado', toast_chat_off:'⏹ Lector de chat detenido',
+    save_failed:'Error al guardar',
+    test_tts_sending:'Enviando a ElevenLabs…', test_tts_playing:'🔊 Reproduciendo por VB-Cable',
+    copy_url:'📋 URL copiada',
+    shutdown_confirm:'¿Detener StreamTranslate por completo?', shutting_down:'Apagando…', shutdown_fail:'No se pudo apagar',
+    on:'SÍ', off:'NO',
+    kick_connected:'Cuenta Kick conectada',
+    kick_msg_empty:'Escribe un mensaje primero',
+    kick_posting:'Publicando en Kick…',
+    kick_posted:'Publicado en el chat de Kick',
+    hdr_discord_collab:'Discord collab (1 PC)',
+    collab_best_title:'Recomendado: dos pares VB-Cable (cable A + cable B)',
+    collab_best_why:'Un solo cable no separa bien la llamada de Discord hacia la app y el TTS en inglés hacia el mic de Discord. Añade un segundo cable VB-Audio (A+B oficial o donación) o VoiceMeeter — luego elige los índices de la lista.',
+    collab_enable:'Activar loopback Discord (EN del compañero → tus oídos en ES)',
+    collab_err_dup:'Discord collab: Loopback y Uplink deben ser índices distintos (cable A vs cable B).',
+    lbl_voice_english_only:'Público / stream: solo inglés (ocultar transcripción española en panel y subtítulos OBS)',
+    hint_voice_english_only:'No quita tu voz en español de la habitación — deja de enviar la línea de texto en español a overlays y al feed. Para el audio del espectador, usa solo la pista inglés/VB-Cable en OBS. Latencia: abre /api/diagnostics en el navegador (JSON). Tras cambiar esto, actualiza las fuentes del navegador en OBS.',
+  },
+};
+
+function t(key) {
+  const pack = I18N[currentLang()] || I18N.en;
+  return pack[key] || I18N.en[key] || key;
+}
+
+function applyI18n() {
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const k = el.getAttribute('data-i18n');
+    if (k) el.textContent = t(k);
+  });
+}
+
+// ─── SOCKET ───────────────────────────────────
+const socket = io();
+let voiceActive = false;
+let chatActive  = false;
+const MAX_FEED = 30;
+
+socket.on('connect', () => {
+  setWsStatus(true);
+  toast(t('toast_connect'), 'ok');
+});
+socket.on('disconnect', () => {
+  setWsStatus(false);
+  toast(t('toast_disconnect'), 'err');
+});
+
+socket.on('status', data => {
+  voiceActive = data.translation_active;
+  chatActive  = data.chat_active;
+  updateVoiceUI();
+  updateChatUI();
+  if (data.stats) updateStats(data.stats);
+});
+
+socket.on('transcript', data => addFeedItem(data.text, null));
+socket.on('translation', data => updateLatestTranslation(data.text));
+socket.on('chat_message', data => addChatMsg(data));
+socket.on('chat_history', data => {
+  const msgs = data.messages || [];
+  const feed = document.getElementById('chat-feed');
+  if (!feed || msgs.length === 0) return;
+  feed.innerHTML = '';
+  msgs.forEach(m => addChatMsg(m));
+});
+socket.on('stats', data => updateStats(data));
+socket.on('error', data => toast('Error: ' + data.message, 'err'));
+
+// ─── UI STATE ─────────────────────────────────
+function setWsStatus(ok) {
+  document.getElementById('ws-dot').className = 'status-dot ' + (ok ? 'active' : 'error');
+  document.getElementById('ws-label').textContent = ok ? t('ws_connected') : t('ws_disconnected');
+}
+
+function updateVoiceUI() {
+  const btn = document.getElementById('btn-voice');
+  const dot = document.getElementById('trans-dot');
+  const lbl = document.getElementById('trans-label');
+  const status = document.getElementById('voice-status');
+  btn.classList.toggle('active', voiceActive);
+  dot.className = 'status-dot ' + (voiceActive ? 'active' : '');
+  lbl.textContent = t('voice_on') + ' ' + (voiceActive ? t('voice_live') : t('voice_off'));
+  status.textContent = voiceActive ? t('voice_status_live') : t('voice_status_idle');
+}
+
+function updateChatUI() {
+  const btn = document.getElementById('btn-chat');
+  const dot = document.getElementById('chat-dot');
+  const lbl = document.getElementById('chat-label');
+  const status = document.getElementById('chat-status');
+  btn.classList.toggle('active', chatActive);
+  dot.className = 'status-dot ' + (chatActive ? 'active' : '');
+  lbl.textContent = t('chat_on') + ' ' + (chatActive ? t('chat_live') : t('chat_off'));
+  status.textContent = chatActive ? t('chat_status_live') : t('chat_status_idle');
+}
+
+// ─── TOGGLE ACTIONS ───────────────────────────
+async function toggleVoice() {
+  const url = voiceActive ? '/api/translation/stop' : '/api/translation/start';
+  const res = await fetch(url, { method: 'POST' });
+  const data = await res.json();
+  voiceActive = data.status === 'started' || (!voiceActive && data.status !== 'stopped');
+  if (url.includes('start')) voiceActive = true;
+  if (url.includes('stop'))  voiceActive = false;
+  updateVoiceUI();
+  toast(voiceActive ? t('toast_voice_on') : t('toast_voice_off'), voiceActive ? 'ok' : '');
+}
+
+async function toggleChat() {
+  const url = chatActive ? '/api/chat/stop' : '/api/chat/start';
+  const res = await fetch(url, { method: 'POST' });
+  if (url.includes('start')) chatActive = true;
+  if (url.includes('stop'))  chatActive = false;
+  updateChatUI();
+  toast(chatActive ? t('toast_chat_on') : t('toast_chat_off'), chatActive ? 'ok' : '');
+}
+
+// ─── FEED ─────────────────────────────────────
+let pendingTranslation = null;
+
+function addFeedItem(original, translated) {
+  const feed = document.getElementById('transcript-feed');
+  // Clear empty state
+  const empty = feed.querySelector('.empty-state');
+  if (empty) empty.remove();
+
+  // Remove 'latest' class from previous
+  feed.querySelectorAll('.feed-item.latest').forEach(el => el.classList.remove('latest'));
+
+  const div = document.createElement('div');
+  div.className = 'feed-item latest';
+  div.id = 'feed-item-latest';
+  div.innerHTML = `
+    <div class="feed-tag es">${t('feed_tag_es')}</div>
+    <div class="feed-original">${escHtml(original)}</div>
+    <div style="margin-top:.4rem">
+      <div class="feed-tag en">${t('feed_tag_en')}</div>
+      <div class="feed-translated" id="feed-trans-latest">…</div>
+    </div>`;
+  feed.appendChild(div);
+  feed.scrollTop = feed.scrollHeight;
+  pendingTranslation = div;
+
+  // Trim old items
+  const items = feed.querySelectorAll('.feed-item');
+  if (items.length > MAX_FEED) items[0].remove();
+}
+
+function updateLatestTranslation(text) {
+  const el = document.getElementById('feed-trans-latest');
+  if (el) el.textContent = text;
+}
+
+function emoteUrl(id) {
+  return EMOTE_BASE.replace(/\{id\}/g, String(id));
+}
+
+function appendMixedContent(el, text) {
+  const re = /\[emote:(\d+):([^\]]+)\]/g;
+  let last = 0, m;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
+    const img = document.createElement('img');
+    img.className = 'kick-emote-img';
+    img.src = emoteUrl(m[1]);
+    img.alt = '';
+    el.appendChild(img);
+    last = re.lastIndex;
+  }
+  if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+}
+
+// ─── CHAT ─────────────────────────────────────
+function addChatMsg(msg) {
+  const feed = document.getElementById('chat-feed');
+  const empty = feed.querySelector('.empty-state');
+  if (empty) empty.remove();
+
+  const div = document.createElement('div');
+  div.className = 'chat-msg';
+
+  const sender = document.createElement('div');
+  sender.className = 'chat-sender';
+  sender.textContent = '@' + msg.sender;
+
+  const orig = document.createElement('div');
+  orig.className = 'chat-original';
+  appendMixedContent(orig, msg.original || '');
+
+  const trans = document.createElement('div');
+  trans.className = 'chat-translated';
+  appendMixedContent(trans, msg.translated || '');
+
+  div.appendChild(sender);
+  div.appendChild(orig);
+  div.appendChild(trans);
+  feed.appendChild(div);
+  feed.scrollTop = feed.scrollHeight;
+
+  const msgs = feed.querySelectorAll('.chat-msg');
+  if (msgs.length > 50) msgs[0].remove();
+}
+
+// ─── STATS ────────────────────────────────────
+function updateStats(s) {
+  document.getElementById('stat-transcriptions').textContent = s.transcriptions || 0;
+  document.getElementById('stat-translations').textContent   = s.translations   || 0;
+  document.getElementById('stat-tts').textContent            = s.tts_calls       || 0;
+  document.getElementById('stat-chat').textContent           = s.chat_messages_processed || 0;
+  const lat = s.avg_latency_ms || 0;
+  document.getElementById('stat-latency').textContent = lat ? lat + ' ms' : '—';
+  const pct = Math.min(lat / 3000 * 100, 100);
+  document.getElementById('latency-bar-fill').style.width = pct + '%';
+  const latEl = document.getElementById('stat-latency');
+  latEl.className = 'stat-val ' + (lat > 3000 ? 'warn' : lat > 0 ? 'success' : 'warn');
+
+  const br = s.pipeline_breakdown_ms;
+  const det = document.getElementById('stat-latency-detail');
+  if (det) {
+    if (br && typeof br.whisper === 'number') {
+      const dom = s.latency_dominant_stage ? ' · max: ' + s.latency_dominant_stage : '';
+      det.textContent = 'Last segment ms — whisper ' + br.whisper + ' · translate ' + br.translate + ' · tts ' + br.tts + ' · play ' + br.play + ' · total ' + br.total + dom;
+    } else {
+      det.textContent = '';
+    }
+  }
+
+  const u = s.usage || {};
+  document.getElementById('stat-whisper-sec').textContent = (u.whisper_seconds != null)
+    ? Number(u.whisper_seconds).toFixed(1) : '0';
+  document.getElementById('stat-tr-chars').textContent = u.deepl_chars || 0;
+  document.getElementById('stat-el-chars').textContent = u.elevenlabs_chars || 0;
+  document.getElementById('stat-est-usd').textContent = '$' + (Number(u.session_est_usd || 0)).toFixed(2);
+  const td = document.getElementById('stat-today-usd');
+  if (td) td.textContent = '$' + (Number(u.today_est_usd || 0)).toFixed(2);
+}
+
+// ─── SETTINGS ─────────────────────────────────
+/** Preserve device index 0 (parseInt(x)||null wrongly dropped it). */
+function deviceIndexOrNull(elId) {
+  const raw = document.getElementById(elId).value;
+  if (raw === '' || raw === null || raw === undefined) return null;
+  const n = parseInt(raw, 10);
+  return Number.isNaN(n) ? null : n;
+}
+
+const ELEVENLABS_PRESET_VOICE_IDS = ['EXAVITQu4vr4xnSDxMaL', 'pNInz6obpgDQGcFmaJgB', 'VR6AewLTigWG4xSOukaG'];
+
+async function fetchElevenLabsVoices() {
+  const btn = document.getElementById('btn-fetch-voices');
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  try {
+    const res = await fetch('/api/elevenlabs/voices');
+    const data = await res.json();
+    if (data.error) { toast('ElevenLabs: ' + data.error, 'err'); return; }
+    const sel = document.getElementById('tts-voice');
+    const cur = effectiveElevenLabsVoiceId();
+    // keep preset options at top, remove dynamically added ones first
+    [...sel.options].forEach((o) => { if (o.dataset.dynamic === '1') o.remove(); });
+    const PRESET_IDS = new Set(ELEVENLABS_PRESET_VOICE_IDS);
+    const CAT_LABEL = { cloned: '★ Cloned', generated: '★ Generated', professional: '★ Professional', premade: 'Library' };
+    let addedCount = 0;
+    const opt_sep = document.createElement('option');
+    opt_sep.disabled = true;
+    opt_sep.textContent = '── Your ElevenLabs voices ──';
+    opt_sep.dataset.dynamic = '1';
+    sel.appendChild(opt_sep);
+    for (const v of (data.voices || [])) {
+      if (PRESET_IDS.has(v.voice_id)) continue;
+      const o = document.createElement('option');
+      o.value = v.voice_id;
+      const cat = CAT_LABEL[v.category] || v.category || '';
+      o.textContent = (cat ? '[' + cat + '] ' : '') + v.name;
+      o.dataset.dynamic = '1';
+      sel.appendChild(o);
+      addedCount++;
+    }
+    if (cur) syncVoiceSelectWithId(cur);
+    toast('Loaded ' + addedCount + ' voice(s) from ElevenLabs', 'ok');
+  } catch (e) {
+    toast('Could not fetch voices: ' + e, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('btn_fetch_voices'); }
+  }
+}
+
+function effectiveElevenLabsVoiceId() {
+  const custom = document.getElementById('tts-voice-id-custom')?.value?.trim();
+  if (custom) return custom;
+  return document.getElementById('tts-voice')?.value || '';
+}
+
+function reflectVoiceDropdownToCustomField() {
+  const sel = document.getElementById('tts-voice');
+  const inp = document.getElementById('tts-voice-id-custom');
+  if (!sel || !inp) return;
+  const v = sel.value;
+  inp.value = ELEVENLABS_PRESET_VOICE_IDS.includes(v) ? '' : v;
+}
+
+function syncVoiceSelectWithId(voiceId) {
+  const sel = document.getElementById('tts-voice');
+  if (!sel) return;
+  [...sel.querySelectorAll('option')].forEach((o) => {
+    if (o.textContent === 'Custom') o.remove();
+  });
+  if (voiceId && !ELEVENLABS_PRESET_VOICE_IDS.includes(voiceId)) {
+    const o = document.createElement('option');
+    o.value = voiceId;
+    o.textContent = 'Custom';
+    sel.appendChild(o);
+  }
+  if (voiceId && [...sel.options].some((o) => o.value === voiceId)) {
+    sel.value = voiceId;
+  }
+  reflectVoiceDropdownToCustomField();
+}
+
+async function saveSettings() {
+  const vid = effectiveElevenLabsVoiceId();
+  const payload = {
+    kick_channel:         document.getElementById('kick-channel').value,
+    ui_language:          document.getElementById('ui-language').value,
+    mic_device_index:     deviceIndexOrNull('mic-device'),
+    output_device_index:  deviceIndexOrNull('out-device'),
+    mic_device_name:      (document.getElementById('mic-device-name')?.value || '').trim(),
+    output_device_name:   (document.getElementById('output-device-name')?.value || '').trim(),
+    streamer_monitoring_device: (document.getElementById('streamer-monitoring-device')?.value || '').trim(),
+    smart_audio_routing:  document.getElementById('smart-audio-routing')?.checked === true,
+    client_simple_defaults: document.getElementById('client-simple-defaults')?.checked === true,
+    elevenlabs_voice_id:  vid,
+    tts_stability:        parseFloat(document.getElementById('tts-stability').value),
+    tts_similarity_boost: parseFloat(document.getElementById('tts-similarity').value),
+    openai_api_key:       document.getElementById('key-openai').value,
+    deepl_api_key:        document.getElementById('key-deepl').value,
+    elevenlabs_api_key:   document.getElementById('key-eleven').value,
+    google_translate_api_key: document.getElementById('key-google').value,
+    discord_collab_mode: document.getElementById('discord-collab-mode')?.checked === true,
+    discord_collab_loopback_device_index: deviceIndexOrNull('discord-collab-loopback'),
+    discord_collab_uplink_output_index: deviceIndexOrNull('discord-collab-uplink'),
+    discord_collab_listen_output_index: deviceIndexOrNull('discord-collab-listen'),
+    discord_collab_loopback_device_name: (document.getElementById('discord-collab-loopback-name')?.value || '').trim(),
+    discord_collab_uplink_output_name: (document.getElementById('discord-collab-uplink-name')?.value || '').trim(),
+    discord_collab_listen_device_name: (document.getElementById('discord-collab-listen-name')?.value || '').trim(),
+    discord_collab_silence_rms: parseFloat(document.getElementById('discord-collab-rms')?.value || '800') || 800,
+    voice_public_english_only: document.getElementById('voice-public-english-only')?.checked === true,
+  };
+  if (payload.discord_collab_mode) {
+    const lb = payload.discord_collab_loopback_device_index;
+    const upl = payload.discord_collab_uplink_output_index;
+    if (lb != null && upl != null && lb === upl) {
+      toast(t('collab_err_dup'), 'err');
+      return;
+    }
+  }
+  const res = await fetch('/api/config', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+  const data = await res.json();
+  toast(data.status === 'saved' ? '✅ ' + t('btn_save') : '❌ ' + t('save_failed'), data.status === 'saved' ? 'ok' : 'err');
+  if (data.status === 'saved') {
+    document.getElementById('key-openai').value = '';
+    document.getElementById('key-deepl').value = '';
+    document.getElementById('key-eleven').value = '';
+    document.getElementById('key-google').value = '';
+    refreshSecretHints();
+    syncSimpleModeUi();
+    (data.warnings || []).forEach((w) => toast('⚠ ' + w, ''));
+    try {
+      const r2 = await fetch('/api/config');
+      const c2 = await r2.json();
+      if (c2.elevenlabs_voice_id) syncVoiceSelectWithId(c2.elevenlabs_voice_id);
+      const mdn = document.getElementById('mic-device-name');
+      const odn = document.getElementById('output-device-name');
+      const smd = document.getElementById('streamer-monitoring-device');
+      if (mdn && c2.mic_device_name != null) mdn.value = c2.mic_device_name;
+      if (odn && c2.output_device_name != null) odn.value = c2.output_device_name;
+      if (smd && c2.streamer_monitoring_device != null) smd.value = c2.streamer_monitoring_device;
+      const lb = document.getElementById('discord-collab-loopback-name');
+      const upn = document.getElementById('discord-collab-uplink-name');
+      const lsn = document.getElementById('discord-collab-listen-name');
+      if (lb && c2.discord_collab_loopback_device_name != null) lb.value = c2.discord_collab_loopback_device_name;
+      if (upn && c2.discord_collab_uplink_output_name != null) upn.value = c2.discord_collab_uplink_output_name;
+      if (lsn && c2.discord_collab_listen_device_name != null) lsn.value = c2.discord_collab_listen_device_name;
+      STCFG.mic_device_name = c2.mic_device_name || '';
+      STCFG.output_device_name = c2.output_device_name || '';
+      STCFG.streamer_monitoring_device = c2.streamer_monitoring_device || '';
+    } catch (e) {}
+  }
+}
+
+function syncSimpleModeUi() {
+  const on = document.getElementById('client-simple-defaults')?.checked === true;
+  ['mic-device', 'out-device', 'mic-device-name', 'output-device-name', 'streamer-monitoring-device'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !!on;
+  });
+  const sm = document.getElementById('smart-audio-routing');
+  if (sm) sm.disabled = !!on;
+  const panel = document.getElementById('advanced-audio-panel');
+  if (panel) panel.style.display = on ? 'none' : 'block';
+}
+
+async function testTTS() {
+  const text = document.getElementById('test-text').value;
+  toast(t('test_tts_sending'), '');
+  const res = await fetch('/api/test/tts', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text}) });
+  const data = await res.json();
+  toast(data.status === 'playing' ? t('test_tts_playing') : ('❌ ' + (data.message || '')), data.status === 'playing' ? 'ok' : 'err');
+}
+
+function copyTxt(spanId) {
+  const url = document.getElementById(spanId).textContent;
+  navigator.clipboard.writeText(url).then(() => toast(t('copy_url'), 'ok'));
+}
+
+async function shutdownApp() {
+  if (!confirm(t('shutdown_confirm'))) return;
+  try {
+    await fetch('/api/shutdown', { method: 'POST' });
+    toast(t('shutting_down'), 'ok');
+  } catch (e) {
+    toast(t('shutdown_fail'), 'err');
+  }
+}
+
+async function refreshSecretHints() {
+  try {
+    const res = await fetch('/api/config');
+    const d = await res.json();
+    const sp = d.secrets_present || {};
+    const setHint = (id, key) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = sp[key] ? t('key_set') : t('key_empty');
+    };
+    setHint('hint-openai', 'openai_api_key');
+    setHint('hint-deepl', 'deepl_api_key');
+    setHint('hint-eleven', 'elevenlabs_api_key');
+    setHint('hint-google', 'google_translate_api_key');
+  } catch (e) {}
+}
+
+function syncVoiceSelect() {
+  syncVoiceSelectWithId({{ config.elevenlabs_voice_id | tojson }});
+}
+
+async function refreshKickOAuthStatus() {
+  const el = document.getElementById('kick-oauth-status');
+  if (!el) return;
+  el.textContent = t('oauth_loading');
+  try {
+    const res = await fetch('/api/kick/oauth/status');
+    const d = await res.json();
+    if (d.tokens_file_present) {
+      el.textContent = t('oauth_signed_in') + ' ' + (d.kick_post_translated_to_chat ? t('on') : t('off'));
+      el.style.color = 'var(--success)';
+    } else {
+      el.textContent = t('oauth_not_signed');
+      el.style.color = 'var(--warn)';
+    }
+  } catch (e) {
+    el.textContent = t('oauth_err');
+    el.style.color = 'var(--danger)';
+  }
+}
+
+async function sendKickManualChat() {
+  const box = document.getElementById('kick-manual-msg');
+  if (!box) return;
+  const text = box.value.trim();
+  if (!text) { toast(t('kick_msg_empty'), 'err'); return; }
+  const applyPrefix = document.getElementById('kick-send-prefix')?.checked !== false;
+  toast(t('kick_posting'), '');
+  const res = await fetch('/api/kick/chat/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: text, apply_prefix: applyPrefix }),
+  });
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  if (res.ok && data.ok) {
+    toast(t('kick_posted'), 'ok');
+    box.value = '';
+  } else {
+    toast(data.error || ('HTTP ' + res.status + ' — see server log'), 'err');
+  }
+}
+
+// ─── AUDIO DEVICES ────────────────────────────
+async function loadDevices() {
+  const res = await fetch('/api/devices');
+  const devices = await res.json();
+  const micSel = document.getElementById('mic-device');
+  const outSel = document.getElementById('out-device');
+  micSel.innerHTML = '<option value="">Default (Windows input)</option>';
+  outSel.innerHTML = '<option value="">Default (Windows output)</option>';
+  devices.forEach(d => {
+    if (d.inputs > 0) {
+      micSel.add(new Option(`[${d.index}] ${d.name}`, d.index));
+    }
+    if (d.outputs > 0) {
+      const isCable = d.name.toLowerCase().includes('cable') || d.name.toLowerCase().includes('vb');
+      const label = isCable ? ('⭐ [' + d.index + '] ' + d.name) : ('[' + d.index + '] ' + d.name);
+      outSel.add(new Option(label, d.index));
+    }
+  });
+  const wantMic = STCFG.mic_device_index;
+  if (wantMic !== null && wantMic !== undefined && wantMic !== '') {
+    micSel.value = String(wantMic);
+    if (micSel.value !== String(wantMic)) micSel.selectedIndex = 0;
+  }
+  const wantOut = STCFG.output_device_index;
+  if (wantOut !== null && wantOut !== undefined && wantOut !== '') {
+    outSel.value = String(wantOut);
+    if (outSel.value !== String(wantOut)) outSel.selectedIndex = 0;
+  }
+  const mdn = document.getElementById('mic-device-name');
+  const odn = document.getElementById('output-device-name');
+  const smd = document.getElementById('streamer-monitoring-device');
+  if (mdn && STCFG.mic_device_name) mdn.value = STCFG.mic_device_name;
+  if (odn && STCFG.output_device_name) odn.value = STCFG.output_device_name;
+  if (smd && STCFG.streamer_monitoring_device) smd.value = STCFG.streamer_monitoring_device;
+  syncSimpleModeUi();
+}
+
+document.getElementById('client-simple-defaults')?.addEventListener('change', syncSimpleModeUi);
+
+// ─── WAVEFORM VISUALIZER ──────────────────────
+(function() {
+  const canvas = document.getElementById('viz-canvas');
+  const ctx = canvas.getContext('2d');
+  let phase = 0;
+  let amplitude = 0.05;
+  let targetAmp = 0.05;
+
+  socket.on('transcript', () => { targetAmp = 0.4 + Math.random() * 0.3; });
+  socket.on('translation', () => { targetAmp = 0.4 + Math.random() * 0.3; });
+
+  function draw() {
+    const W = canvas.offsetWidth * window.devicePixelRatio || 600;
+    const H = 80;
+    canvas.width = W;
+    canvas.height = H;
+    ctx.clearRect(0, 0, W, H);
+
+    amplitude += (targetAmp - amplitude) * 0.08;
+    targetAmp *= 0.97;
+    if (targetAmp < 0.05) targetAmp = 0.05;
+
+    ctx.beginPath();
+    ctx.strokeStyle = voiceActive ? '#3b82f6' : '#1e3a5f';
+    ctx.lineWidth = 2;
+    for (let x = 0; x <= W; x++) {
+      const t = x / W;
+      const y = H/2 + Math.sin(t * 10 * Math.PI + phase) * H * amplitude * 0.4
+                     + Math.sin(t * 17 * Math.PI + phase * 1.3) * H * amplitude * 0.15;
+      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    phase += voiceActive ? 0.08 : 0.015;
+    requestAnimationFrame(draw);
+  }
+  draw();
+})();
+
+// ─── TOAST ────────────────────────────────────
+function toast(msg, type='') {
+  const area = document.getElementById('toast-area');
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.textContent = msg;
+  area.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ─── INIT ─────────────────────────────────────
+loadDevices();
+syncVoiceSelect();
+document.getElementById('tts-voice')?.addEventListener('change', reflectVoiceDropdownToCustomField);
+refreshSecretHints();
+applyI18n();
+document.getElementById('ui-language').addEventListener('change', () => {
+  applyI18n();
+  updateVoiceUI();
+  updateChatUI();
+});
+updateVoiceUI();
+updateChatUI();
+if (document.getElementById('kick-oauth-card')) refreshKickOAuthStatus();
+if (new URLSearchParams(location.search).get('kick_oauth') === 'success') {
+  toast(t('kick_connected'), 'ok');
+  refreshKickOAuthStatus();
+  history.replaceState({}, '', location.pathname);
+}
+</script>
+</body>
+</html>

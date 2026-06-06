@@ -1,0 +1,13 @@
+flask>=3.0.0
+flask-socketio>=5.3.6
+openai>=1.30.0
+requests>=2.31.0
+curl-cffi>=0.6.0
+numpy>=1.26.0
+sounddevice>=0.4.6
+soundfile>=0.12.1
+websocket-client>=1.7.0
+pydub>=0.25.1
+python-engineio>=4.9.0
+python-socketio>=5.11.0
+eventlet>=0.35.1

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>StreamTranslate — Chat overlay</title>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 1920px; height: 1080px;
+      background: transparent;
+      overflow: hidden;
+      font-family: 'Outfit', sans-serif;
+    }
+    #chat-overlay {
+      position: absolute;
+      bottom: 120px; left: 30px;
+      width: 440px;
+      display: flex;
+      flex-direction: column-reverse;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .chat-bubble {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(8px);
+      border-left: 3px solid #3b82f6;
+      animation: bubbleIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+      max-width: 100%;
+    }
+    .chat-bubble.fade-out { animation: bubbleOut 0.4s ease forwards; }
+    @keyframes bubbleIn {
+      from { opacity: 0; transform: translateX(-16px) scale(0.96); }
+      to   { opacity: 1; transform: none; }
+    }
+    @keyframes bubbleOut {
+      to { opacity: 0; transform: translateX(-8px); }
+    }
+    .bubble-sender {
+      font-size: 13px; font-weight: 700;
+      color: #60a5fa;
+      letter-spacing: 0.04em; text-transform: uppercase;
+    }
+    .bubble-original {
+      font-size: 13px; color: rgba(255,255,255,0.45);
+      line-height: 1.45;
+    }
+    .bubble-translated {
+      font-size: 18px; font-weight: 500;
+      color: #ffffff;
+      line-height: 1.45;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.8);
+      word-break: break-word;
+    }
+    .kick-emote-img {
+      height: 1.35em;
+      width: auto;
+      vertical-align: -0.25em;
+      display: inline-block;
+      margin: 0 1px;
+    }
+  </style>
+</head>
+<body>
+  <div id="chat-overlay"></div>
+<script>
+  const CHAT_TTL = {{ config.overlay_chat_ttl | default(config.overlay_message_ttl) }} * 1000;
+  const MAX = {{ config.overlay_max_messages }};
+  const EMOTE_BASE = {{ (config.kick_emote_image_base | default('https://files.kick.com/emotes/{id}/fullsize')) | tojson }};
+
+  const socket = io();
+
+  socket.on('chat_message', msg => addBubble(msg));
+
+  socket.on('connect', async () => {
+    try {
+      const res = await fetch('/api/chat/messages');
+      const msgs = await res.json();
+      const overlay = document.getElementById('chat-overlay');
+      overlay.innerHTML = '';
+      msgs.slice(-MAX).forEach(m => addBubble(m, false));
+    } catch(e) {}
+  });
+
+  function emoteUrl(id) {
+    return EMOTE_BASE.replace(/\{id\}/g, String(id));
+  }
+
+  /** Build translated line: text + inline Kick emote images (no raw [emote:id:name] text). */
+  function formatTranslated(text) {
+    const frag = document.createDocumentFragment();
+    const re = /\[emote:(\d+):([^\]]+)\]/g;
+    let last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > last) {
+        frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+      }
+      const img = document.createElement('img');
+      img.className = 'kick-emote-img';
+      img.src = emoteUrl(m[1]);
+      img.alt = '';
+      img.loading = 'lazy';
+      frag.appendChild(img);
+      last = re.lastIndex;
+    }
+    if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+    return frag;
+  }
+
+  function formatPlainEsc(text) {
+    const span = document.createElement('span');
+    span.textContent = text;
+    return span;
+  }
+
+  function addBubble(msg, animate=true) {
+    const overlay = document.getElementById('chat-overlay');
+    const bubbles = overlay.querySelectorAll('.chat-bubble');
+    if (bubbles.length >= MAX) bubbles[bubbles.length - 1].remove();
+
+    const el = document.createElement('div');
+    el.className = 'chat-bubble';
+    if (!animate) el.style.animation = 'none';
+
+    const sender = document.createElement('div');
+    sender.className = 'bubble-sender';
+    sender.textContent = '@' + msg.sender;
+
+    const trans = document.createElement('div');
+    trans.className = 'bubble-translated';
+    trans.appendChild(formatTranslated(msg.translated || ''));
+
+    el.appendChild(sender);
+    if (msg.original && msg.original !== msg.translated) {
+      const orig = document.createElement('div');
+      orig.className = 'bubble-original';
+      orig.appendChild(formatTranslated(msg.original));
+      el.appendChild(orig);
+    }
+    el.appendChild(trans);
+
+    overlay.insertBefore(el, overlay.firstChild);
+
+    setTimeout(() => {
+      el.classList.add('fade-out');
+      setTimeout(() => el.remove(), 400);
+    }, CHAT_TTL);
+  }
+</script>
+</body>
+</html>
