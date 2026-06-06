@@ -899,6 +899,33 @@ def transcribe_audio(
         os.unlink(tmp_path)
 
 
+def transcribe_audio_file(
+    audio_bytes: bytes,
+    filename: str = "audio.webm",
+    *,
+    whisper_language: str | None = "es",
+) -> str:
+    """Transcribe an already-encoded audio blob (e.g. browser MediaRecorder webm/ogg/mp3).
+
+    Sends the bytes straight to OpenAI Whisper, which accepts webm/ogg/mp3/wav/m4a.
+    This path needs NO local audio stack (sounddevice/soundfile), so it works on a
+    headless server (AWS) where the audio comes from the user's browser.
+    """
+    if not audio_bytes:
+        return ""
+    client = openai.OpenAI(api_key=cfg["openai_api_key"])
+    safe_name = (filename or "audio.webm").strip() or "audio.webm"
+    kwargs: dict = {
+        "model": cfg["whisper_model"],
+        "file": (safe_name, audio_bytes),
+        "response_format": "text",
+    }
+    if whisper_language:
+        kwargs["language"] = whisper_language
+    response = client.audio.transcriptions.create(**kwargs)
+    return str(response).strip()
+
+
 # ─────────────────────────────────────────────
 # ── TRANSLATION ───────────────────────────────
 # ─────────────────────────────────────────────
@@ -3052,6 +3079,83 @@ def test_tts():
         return jsonify({"status": "error", "message": "No audio returned"}), 500
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
+
+
+@app.route("/api/voice/translate", methods=["POST"])
+def api_voice_translate():
+    """Browser-mic voice translation (works on headless AWS — audio comes from the client).
+
+    Expects multipart/form-data with an ``audio`` file (browser MediaRecorder blob).
+    Optional form field ``direction``: ``es_en`` (Spanish→English, default) or
+    ``en_es`` (English→Spanish). Returns transcript, translation, and base64 MP3 audio.
+    """
+    f = request.files.get("audio")
+    if f is None:
+        return jsonify({"status": "error", "message": "No audio file uploaded (field 'audio')."}), 400
+
+    audio_bytes = f.read()
+    if not audio_bytes:
+        return jsonify({"status": "error", "message": "Empty audio upload."}), 400
+
+    direction = (request.form.get("direction") or "es_en").strip().lower()
+    if direction == "en_es":
+        src_lang = "en"
+    else:
+        direction = "es_en"
+        src_lang = "es"
+
+    try:
+        transcript = transcribe_audio_file(
+            audio_bytes,
+            f.filename or "audio.webm",
+            whisper_language=src_lang,
+        )
+    except Exception as exc:
+        log.warning("api_voice_translate: transcription failed: %s", exc)
+        return jsonify({"status": "error", "message": f"Transcription failed: {exc}"}), 502
+
+    transcript = (transcript or "").strip()
+    if not transcript:
+        return jsonify({"status": "empty", "message": "No speech detected.", "transcript": "", "translation": ""}), 200
+
+    try:
+        if direction == "en_es":
+            translation = translate_text_en_to_es(transcript)
+        else:
+            translation = translate_text(transcript)
+    except Exception as exc:
+        log.warning("api_voice_translate: translation failed: %s", exc)
+        return jsonify({"status": "error", "message": f"Translation failed: {exc}", "transcript": transcript}), 502
+
+    translation = (translation or "").strip()
+
+    audio_b64 = None
+    tts_error = None
+    try:
+        mp3 = text_to_speech(translation)
+        if mp3:
+            audio_b64 = base64.b64encode(mp3).decode("ascii")
+        else:
+            tts_error = "No audio returned (check ElevenLabs key / voice id)."
+    except Exception as exc:
+        log.warning("api_voice_translate: TTS failed: %s", exc)
+        tts_error = str(exc)
+
+    try:
+        socketio.emit("transcript", {"text": transcript})
+        socketio.emit("translation", {"text": translation})
+    except Exception:
+        pass
+
+    return jsonify({
+        "status": "ok",
+        "direction": direction,
+        "transcript": transcript,
+        "translation": translation,
+        "audio_base64": audio_b64,
+        "audio_mime": "audio/mpeg",
+        "tts_error": tts_error,
+    }), 200
 
 
 @app.route("/kick/oauth/login")

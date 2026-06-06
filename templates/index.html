@@ -574,6 +574,32 @@
         </div>
       </div>
 
+      <!-- Browser Voice (works from any PC/phone, incl. AWS) -->
+      <div class="card">
+        <div class="card-header"><span data-i18n="hdr_browser_voice">Browser Voice</span> <span class="badge">any device</span></div>
+        <div class="card-body">
+          <p style="font-size:.68rem;color:var(--muted);line-height:1.45;margin-bottom:.6rem" data-i18n="browser_voice_hint">
+            Speak into <strong>this device's mic</strong> — audio is sent to the server, translated, and the result plays back here. Works from any PC/phone (and on the cloud server), no local audio setup needed.
+          </p>
+          <div class="field">
+            <label style="font-size:.65rem" data-i18n="lbl_bv_direction">Direction</label>
+            <select id="bv-direction">
+              <option value="es_en" data-i18n="opt_bv_es_en">Spanish → English</option>
+              <option value="en_es" data-i18n="opt_bv_en_es">English → Spanish</option>
+            </select>
+          </div>
+          <button type="button" class="btn primary" id="bv-record-btn" onclick="bvToggleRecord()"><span data-i18n="btn_bv_record">🎤 Start Recording</span></button>
+          <div id="bv-status" style="font-size:.7rem;color:var(--muted);margin-top:.55rem" data-i18n="bv_status_idle">Idle — click to record, speak, then click again to translate.</div>
+          <div id="bv-result" style="margin-top:.6rem;display:none">
+            <div style="font-size:.62rem;color:var(--muted);margin-bottom:.15rem" data-i18n="lbl_bv_heard">Heard</div>
+            <div id="bv-transcript" style="font-size:.78rem;margin-bottom:.5rem"></div>
+            <div style="font-size:.62rem;color:var(--accent);margin-bottom:.15rem" data-i18n="lbl_bv_translation">Translation</div>
+            <div id="bv-translation" style="font-size:.82rem;font-weight:600;margin-bottom:.5rem"></div>
+            <audio id="bv-audio" controls style="width:100%"></audio>
+          </div>
+        </div>
+      </div>
+
       <!-- OBS Overlay URL -->
       <div class="card">
         <div class="card-header" data-i18n="hdr_obs">OBS browser sources</div>
@@ -851,6 +877,20 @@ const I18N = {
     collab_err_dup:'Discord collab: Loopback and Uplink must be different indices (Cable A vs Cable B).',
     lbl_voice_english_only:'Audience / stream: English only (hide Spanish transcript on dashboard & OBS subtitles)',
     hint_voice_english_only:'Does not remove your spoken Spanish from the room — it stops broadcasting the Spanish text line to overlays and the live feed. For viewer audio, use only the VB-Cable English track in OBS. Latency: open /api/diagnostics in a browser (JSON). After changing this, refresh OBS Browser Sources.',
+    hdr_browser_voice:'Browser Voice',
+    browser_voice_hint:"Speak into this device's mic — audio is sent to the server, translated, and the result plays back here. Works from any PC/phone (and on the cloud server), no local audio setup needed.",
+    lbl_bv_direction:'Direction', opt_bv_es_en:'Spanish → English', opt_bv_en_es:'English → Spanish',
+    btn_bv_record:'🎤 Start Recording', bv_stop:'Stop & Translate',
+    lbl_bv_heard:'Heard', lbl_bv_translation:'Translation',
+    bv_status_idle:'Idle — click to record, speak, then click again to translate.',
+    bv_recording:'● Recording… click again to stop & translate.',
+    bv_processing:'Processing… transcribing & translating.',
+    bv_done:'✓ Done — playing translation.',
+    bv_done_no_audio:'✓ Translated (no audio — check ElevenLabs key/voice).',
+    bv_no_speech:'No speech detected — try again.',
+    bv_no_audio:'No audio captured — try again.',
+    bv_mic_denied:'Microphone permission denied or unavailable.',
+    bv_unsupported:'This browser does not support mic recording.',
   },
   es: {
     hdr_settings:'Ajustes', lbl_kick_ch:'Canal de Kick', lbl_ui_lang:'Idioma del panel',
@@ -930,6 +970,20 @@ const I18N = {
     collab_err_dup:'Discord collab: Loopback y Uplink deben ser índices distintos (cable A vs cable B).',
     lbl_voice_english_only:'Público / stream: solo inglés (ocultar transcripción española en panel y subtítulos OBS)',
     hint_voice_english_only:'No quita tu voz en español de la habitación — deja de enviar la línea de texto en español a overlays y al feed. Para el audio del espectador, usa solo la pista inglés/VB-Cable en OBS. Latencia: abre /api/diagnostics en el navegador (JSON). Tras cambiar esto, actualiza las fuentes del navegador en OBS.',
+    hdr_browser_voice:'Voz por navegador',
+    browser_voice_hint:'Habla al micrófono de este dispositivo — el audio se envía al servidor, se traduce y el resultado se reproduce aquí. Funciona desde cualquier PC/teléfono (y en el servidor en la nube), sin configurar audio local.',
+    lbl_bv_direction:'Dirección', opt_bv_es_en:'Español → Inglés', opt_bv_en_es:'Inglés → Español',
+    btn_bv_record:'🎤 Empezar a grabar', bv_stop:'Detener y traducir',
+    lbl_bv_heard:'Escuchado', lbl_bv_translation:'Traducción',
+    bv_status_idle:'Inactivo — pulsa para grabar, habla, y pulsa de nuevo para traducir.',
+    bv_recording:'● Grabando… pulsa de nuevo para detener y traducir.',
+    bv_processing:'Procesando… transcribiendo y traduciendo.',
+    bv_done:'✓ Listo — reproduciendo traducción.',
+    bv_done_no_audio:'✓ Traducido (sin audio — revisa la clave/voz de ElevenLabs).',
+    bv_no_speech:'No se detectó voz — inténtalo de nuevo.',
+    bv_no_audio:'No se capturó audio — inténtalo de nuevo.',
+    bv_mic_denied:'Permiso de micrófono denegado o no disponible.',
+    bv_unsupported:'Este navegador no admite grabación de micrófono.',
   },
 };
 
@@ -1320,6 +1374,96 @@ async function testTTS() {
   const res = await fetch('/api/test/tts', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text}) });
   const data = await res.json();
   toast(data.status === 'playing' ? t('test_tts_playing') : ('❌ ' + (data.message || '')), data.status === 'playing' ? 'ok' : 'err');
+}
+
+// ── Browser Voice (mic capture in the browser → server translate → playback) ──
+let bvMediaRecorder = null;
+let bvChunks = [];
+let bvStream = null;
+let bvRecording = false;
+
+function bvSetStatus(msg) {
+  const el = document.getElementById('bv-status');
+  if (el) el.textContent = msg;
+}
+
+async function bvToggleRecord() {
+  const btn = document.getElementById('bv-record-btn');
+  if (!bvRecording) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      bvSetStatus(t('bv_unsupported'));
+      return;
+    }
+    try {
+      bvStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      bvSetStatus(t('bv_mic_denied'));
+      return;
+    }
+    bvChunks = [];
+    try {
+      bvMediaRecorder = new MediaRecorder(bvStream);
+    } catch (e) {
+      bvMediaRecorder = new MediaRecorder(bvStream, { mimeType: 'audio/webm' });
+    }
+    bvMediaRecorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) bvChunks.push(ev.data); };
+    bvMediaRecorder.onstop = bvOnStop;
+    bvMediaRecorder.start();
+    bvRecording = true;
+    btn.innerHTML = '<span>⏹ ' + t('bv_stop') + '</span>';
+    btn.classList.add('danger');
+    bvSetStatus(t('bv_recording'));
+  } else {
+    bvRecording = false;
+    btn.disabled = true;
+    bvSetStatus(t('bv_processing'));
+    try { bvMediaRecorder.stop(); } catch (e) {}
+  }
+}
+
+async function bvOnStop() {
+  const btn = document.getElementById('bv-record-btn');
+  if (bvStream) { bvStream.getTracks().forEach(tr => tr.stop()); bvStream = null; }
+  const blob = new Blob(bvChunks, { type: (bvMediaRecorder && bvMediaRecorder.mimeType) || 'audio/webm' });
+  bvChunks = [];
+  const resetBtn = () => {
+    btn.disabled = false;
+    btn.classList.remove('danger');
+    btn.innerHTML = '<span>' + t('btn_bv_record') + '</span>';
+  };
+  if (!blob.size) { bvSetStatus(t('bv_no_audio')); resetBtn(); return; }
+
+  const direction = document.getElementById('bv-direction').value || 'es_en';
+  const fd = new FormData();
+  fd.append('audio', blob, 'recording.webm');
+  fd.append('direction', direction);
+
+  try {
+    const res = await fetch('/api/voice/translate', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (data.status === 'ok') {
+      document.getElementById('bv-result').style.display = 'block';
+      document.getElementById('bv-transcript').textContent = data.transcript || '—';
+      document.getElementById('bv-translation').textContent = data.translation || '—';
+      const audioEl = document.getElementById('bv-audio');
+      if (data.audio_base64) {
+        audioEl.src = 'data:' + (data.audio_mime || 'audio/mpeg') + ';base64,' + data.audio_base64;
+        audioEl.style.display = 'block';
+        audioEl.play().catch(() => {});
+        bvSetStatus(t('bv_done'));
+      } else {
+        audioEl.style.display = 'none';
+        bvSetStatus((data.tts_error ? ('⚠ ' + data.tts_error) : t('bv_done_no_audio')));
+      }
+    } else if (data.status === 'empty') {
+      bvSetStatus(t('bv_no_speech'));
+    } else {
+      bvSetStatus('❌ ' + (data.message || 'error'));
+    }
+  } catch (e) {
+    bvSetStatus('❌ ' + e);
+  }
+  resetBtn();
 }
 
 function copyTxt(spanId) {
